@@ -30,7 +30,7 @@ token ':') — the runtime logs "expression … compilation error" and the bindi
 It reports:
 
 - binding shapes the runtime rejects or silently ignores (a `:suffix` on a handler that takes none, a missing `:name`, an empty value, `%` outside `nb-container`, a broken `nb-event` debounce, an invalid `nb-var` name or `nb-repeat` prefix, a second `nb-repeat` or `nb-default`, …), and unknown `nb-*` attributes
-- members used in expressions that the template's class does not have
+- members used in expressions that the template's class does not have — a member the template creates itself (`this._dragIndex = index` in an `nb-event` handler) counts as existing
 - expressions the runtime cannot compile — checked by compiling them exactly the way nuBond does, `{{ }}` interpolations included — and expressions that only compile as a list of statements, so the binding never gets a value
 - malformed `nb-class` / `nb-style` entries: `,` instead of `;`, camelCase style names (`backgroundColor` is silently ignored, `background-color` works), duplicate class keys, keys naming a class written in the element's `class` attribute
 - `nb-var` evaluation order, `nb-case` / `nb-default` outside `nb-switch`, repeat parameters outside `nb-repeat`, colliding `nb-event` / `nb-in` handlers, inputs nothing consumes

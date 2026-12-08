@@ -3,8 +3,17 @@
   "description": "Parcel validator plugin that checks nuBond HTML templates (nb-* bindings, {{ }} interpolations) against their TypeScript classes at build time",
   "author": "Dmytro Tomayly",
   "keywords": [
-    "nubond", "parcel", "parcel-plugin", "parcel-validator", "validator", "template", "html",
-    "nb-bindings", "diagnostics", "build-time", "lint"
+    "nubond",
+    "parcel",
+    "parcel-plugin",
+    "parcel-validator",
+    "validator",
+    "template",
+    "html",
+    "nb-bindings",
+    "diagnostics",
+    "build-time",
+    "lint"
   ],
   "homepage": "https://github.com/nubond/parcel-validator-template",
   "repository": {
@@ -38,7 +47,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
-    "@nubond/language-core": "^1.0.0",
+    "@nubond/language-core": "^1.0.1",
     "@parcel/diagnostic": "^2.16.4",
     "@parcel/plugin": "^2.16.4"
   },

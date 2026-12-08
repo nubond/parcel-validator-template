@@ -1,0 +1,6 @@
+<ul>
+  <li nb-repeat="this.items" nb-value="item" nb-event:click="this.save()"></li>
+</ul>
+<p nb-value="this.missing"></p>
+<p nb-class="{active: this.flag, big: !this.flag}"></p>
+<p nb-aspect:tooltip></p>

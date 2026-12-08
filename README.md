@@ -32,8 +32,10 @@ It reports:
 - binding shapes the runtime rejects or silently ignores (a `:suffix` on a handler that takes none, a missing `:name`, an empty value, `%` outside `nb-container`, a broken `nb-event` debounce, an invalid `nb-var` name or `nb-repeat` prefix, a second `nb-repeat` or `nb-default`, …), and unknown `nb-*` attributes
 - members used in expressions that the template's class does not have — a member the template creates itself (`this._dragIndex = index` in an `nb-event` handler) counts as existing
 - expressions the runtime cannot compile — checked by compiling them exactly the way nuBond does, `{{ }}` interpolations included — and expressions that only compile as a list of statements, so the binding never gets a value
-- malformed `nb-class` / `nb-style` entries: `,` instead of `;`, camelCase style names (`backgroundColor` is silently ignored, `background-color` works), duplicate class keys, keys naming a class written in the element's `class` attribute
-- `nb-var` evaluation order, `nb-case` / `nb-default` outside `nb-switch`, repeat parameters outside `nb-repeat`, colliding `nb-event` / `nb-in` handlers, inputs nothing consumes
+- malformed `nb-class` / `nb-style` entries: `,` instead of `;`, camelCase style names (`backgroundColor` is silently ignored, `background-color` works), duplicate class keys, keys naming a class written in the element's `class` attribute, quoted keys (`{'is-on': x}` toggles a class named `'is-on'`, quotes included)
+- bare names no scope provides: a repeat parameter outside its `nb-repeat`, an `nb-event` / `nb-bound` parameter elsewhere (`nativeElement` in `nb-value`), a camelCase `nb-repeat` prefix or `nb-var` name the browser has lowercased (`fillChoiceItem` while `nb-repeat:fillChoice` provides `fillchoiceItem`) and, as a warning, any other name that is no transformer or browser global
+- `nb-bound` reading a repeat's item: it runs once per element, and `nb-repeat` reuses its rows, so it never sees a later item
+- `nb-var` evaluation order, `nb-case` / `nb-default` outside `nb-switch`, colliding `nb-event` / `nb-in` handlers, inputs nothing consumes
 - `nb-container="@Name"`, `nb-aspect:name` and `nb-template="@name"` naming a container, aspect or `$Template` that no class in the project registers
 
 Findings come in two levels:

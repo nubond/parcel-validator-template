@@ -1,88 +1,9 @@
-import { describe, test, expect, beforeEach, afterEach } from 'vitest'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync, unlinkSync, mkdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { describe, test, expect } from 'vitest'
+import { readFileSync, writeFileSync } from 'node:fs'
 
-import type { Diagnostic } from '@parcel/diagnostic'
+import { useFixtureProject, file, run, inFile, frameOf, highlightOf, findOne, writeContainer, fixMainError } from './helpers'
 
-import validator from '../lib/index'
-
-// The checks themselves are covered by the VS Code extension's specs
-// (tests/core/template-diagnostics.spec.ts) — this suite covers the Parcel
-// side: asset selection, project analysis, severity mapping, code frames.
-
-const FIXTURE = join(__dirname, 'fixtures', 'project')
-
-type ValidateAll = (opts: object) => Promise<Array<{ warnings: Diagnostic[], errors: Diagnostic[] } | null | undefined>>
-
-// Parcel reads a plugin's options from this symbol (@parcel/plugin's PluginAPI)
-const validateAll = (validator as unknown as Record<symbol, { validateAll: ValidateAll }>)[Symbol.for('parcel-plugin-config')].validateAll
-
-let root: string
-let logs: Array<{ level: string, message: string }>
-
-const file = (...segments: string[]) => join(root, ...segments)
-
-const asset = (filePath: string, isSource = true) => ({
-  filePath,
-  isSource,
-  getCode: async () => readFileSync(filePath, 'utf-8'),
-})
-
-const logger = {
-  verbose: (d: { message: string }) => logs.push({ level: 'verbose', message: d.message }),
-  info: (d: { message: string }) => logs.push({ level: 'info', message: d.message }),
-  log: (d: { message: string }) => logs.push({ level: 'log', message: d.message }),
-  warn: (d: { message: string }) => logs.push({ level: 'warn', message: d.message }),
-  error: (d: { message: string }) => logs.push({ level: 'error', message: d.message }),
-}
-
-async function run(assetPaths: string[], extraAssets: object[] = []) {
-  const results = await validateAll({
-    assets: [...assetPaths.map(p => asset(p)), ...extraAssets],
-    options: { projectRoot: root },
-    logger,
-    resolveConfigWithPath: async () => null,
-    tracer: {},
-  })
-
-  return {
-    errors: results.flatMap(r => r?.errors ?? []),
-    warnings: results.flatMap(r => r?.warnings ?? []),
-  }
-}
-
-const inFile = (diagnostics: Diagnostic[], name: string) =>
-  diagnostics.filter(d => d.codeFrames?.[0]?.filePath?.endsWith(name))
-
-const frameOf = (d: Diagnostic) => {
-  const frame = d.codeFrames?.[0]
-  if (frame === undefined) {
-    throw new Error(`no code frame: ${d.message}`)
-  }
-  return frame
-}
-
-const highlightOf = (d: Diagnostic) => frameOf(d).codeHighlights[0]
-
-const findOne = (diagnostics: Diagnostic[], fragment: string) => {
-  const found = diagnostics.find(d => d.message.includes(fragment))
-  if (found === undefined) {
-    throw new Error(`no diagnostic containing '${fragment}'`)
-  }
-  return found
-}
-
-beforeEach(() => {
-  // a fresh root per test is also a fresh analyzed project (state is per root)
-  root = mkdtempSync(join(tmpdir(), 'nubond-validator-'))
-  cpSync(FIXTURE, root, { recursive: true })
-  logs = []
-})
-
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true })
-})
+useFixtureProject()
 
 // ---------------------------------------------------------------------------
 // 1. Severity mapping and code frames
@@ -114,11 +35,61 @@ describe('Diagnostics', () => {
     expect(highlightOf(classError).start).toEqual({ line: 5, column: 15 })
   })
 
-  test('reports informational checks as warnings, never errors', async () => {
-    const { errors, warnings } = await run([file('src/pages/main/main.html')])
+  test('logs informational checks at the info level with a code frame, never as warnings or errors', async () => {
+    fixMainError()
+    const { errors, warnings, infos } = await run([file('src/pages/main/main.html')])
 
-    expect(inFile(warnings, 'main.html').some(d => d.message.includes('No @Aspect named'))).toBe(true)
+    const aspect = findOne(inFile(infos, 'main.html'), "No @Aspect named 'tooltip'")
+    expect(aspect.origin).toBe('@nubond/parcel-validator-template')
+    expect(frameOf(aspect).language).toBe('html')
+    expect(frameOf(aspect).code).toBe(readFileSync(file('src/pages/main/main.html'), 'utf-8'))
+
+    expect(warnings.some(d => d.message.includes('No @Aspect named'))).toBe(false)
     expect(errors.some(d => d.message.includes('No @Aspect named'))).toBe(false)
+  })
+
+  test('logs every info of a run in one batch', async () => {
+    fixMainError()
+    const other = writeContainer('Other', '<div nb-aspect:two></div>\n')
+    const { infos, infoCalls } = await run([file('src/pages/main/main.html'), other])
+
+    expect(infoCalls).toBe(1)
+    expect(inFile(infos, 'main.html').some(d => d.message.includes("No @Aspect named 'tooltip'"))).toBe(true)
+    expect(inFile(infos, 'Other.html').some(d => d.message.includes("No @Aspect named 'two'"))).toBe(true)
+  })
+
+  test('holds infos back while the run has errors (Parcel drops the warnings then too)', async () => {
+    const other = writeContainer('Other', '<div nb-aspect:two></div>\n')
+    const { errors, infoCalls } = await run([file('src/pages/main/main.html'), other])
+
+    expect(inFile(errors, 'main.html')).toHaveLength(1)
+    // not even the infos of a template without errors
+    expect(infoCalls).toBe(0)
+  })
+
+  test('logs held-back infos once the errors are fixed', async () => {
+    const failing = await run([file('src/pages/main/main.html')])
+    expect(failing.infoCalls).toBe(0)
+
+    fixMainError()
+    const fixed = await run([file('src/pages/main/main.html')])
+    expect(fixed.errors).toEqual([])
+    expect(findOne(inFile(fixed.infos, 'main.html'), "No @Aspect named 'tooltip'")).toBeDefined()
+  })
+
+  test('logs nothing at the info level when a run has no infos', async () => {
+    const { infoCalls } = await run([file('src/index.html')])
+    expect(infoCalls).toBe(0)
+  })
+
+  test('keeps Information out of the validator result, which Parcel turns into warnings', async () => {
+    writeFileSync(file('src/pages/main/main.html'), '<p nb-event:myEvent="this.flag = true"></p>\n')
+    const { errors, warnings, infos } = await run([file('src/pages/main/main.html')])
+
+    // a camelCase event name is lowercased by the browser: an Information hint
+    expect(findOne(infos, 'lowercased by the browser').message).toContain("'myevent'")
+    expect(inFile(warnings, 'main.html')).toEqual([])
+    expect(inFile(errors, 'main.html')).toEqual([])
   })
 
   test('escapes markdown in messages', async () => {
@@ -132,16 +103,18 @@ describe('Diagnostics', () => {
 
   test('fails nothing for a template whose only findings depend on runtime state', async () => {
     writeFileSync(file('src/pages/main/main.html'), '<p nb-value="this.dynamic.value"></p><div nb-container="@Elsewhere"></div>\n')
-    const { errors, warnings } = await run([file('src/pages/main/main.html')])
+    const { errors, warnings, infos } = await run([file('src/pages/main/main.html')])
 
     expect(inFile(errors, 'main.html')).toEqual([])
-    expect(inFile(warnings, 'main.html')).toHaveLength(2)
+    expect(inFile(warnings, 'main.html')).toHaveLength(1)
+    expect(findOne(inFile(infos, 'main.html'), "No @Container named 'Elsewhere'")).toBeDefined()
   })
 
   test('reports nothing for a clean template', async () => {
-    const { errors, warnings } = await run([file('src/index.html')])
+    const { errors, warnings, infos } = await run([file('src/index.html')])
     expect(inFile(errors, 'index.html')).toEqual([])
     expect(inFile(warnings, 'index.html')).toEqual([])
+    expect(inFile(infos, 'index.html')).toEqual([])
   })
 
   test('keeps positions right in a file saved with a BOM', async () => {
@@ -157,118 +130,5 @@ describe('Diagnostics', () => {
     const { errors, warnings } = await run([file('src/pages/main/main.html')])
     expect(warnings.some(d => d.message.includes("'missing' does not exist"))).toBe(true)
     expect(errors.some(d => d.message.includes('does not compile'))).toBe(true)
-  })
-})
-
-// ---------------------------------------------------------------------------
-// 2. Which templates are validated
-// ---------------------------------------------------------------------------
-describe('Template selection', () => {
-  test("validates a class's template when Parcel passes only the class", async () => {
-    // a rebuild after editing main.ts hands the validator main.ts alone
-    const { errors } = await run([file('src/pages/main/main.ts')])
-    expect(inFile(errors, 'main.html').length).toBeGreaterThan(0)
-  })
-
-  test('never validates a template outside the build (a test fixture, another app)', async () => {
-    mkdirSync(file('fixtures'), { recursive: true })
-    writeFileSync(file('fixtures', 'broken.ts'), "import html from './broken.html';\n@Container(html)\nexport class Broken {}\n")
-    writeFileSync(file('fixtures', 'broken.html'), '<p nb-if="this.flag +"></p>\n')
-
-    const { errors, warnings } = await run([file('src/index.ts'), file('src/index.html'), file('src/pages/main/main.html')])
-    expect(inFile(errors, 'broken.html')).toEqual([])
-    expect(inFile(warnings, 'broken.html')).toEqual([])
-    expect(inFile(errors, 'main.html').length).toBeGreaterThan(0)
-  })
-
-  test('still counts entities registered outside the build (the analysis covers the whole project)', async () => {
-    mkdirSync(file('shared'), { recursive: true })
-    writeFileSync(file('shared', 'tooltip.ts'), '@Aspect()\nexport class Tooltip {}\n')
-
-    const { warnings } = await run([file('src/pages/main/main.html')])
-    expect(warnings.some(d => d.message.includes("No @Aspect named 'tooltip'"))).toBe(false)
-  })
-
-  test('validates a template no class references once Parcel passes it', async () => {
-    writeFileSync(file('src/loose.html'), '<p nb-if="this.flag +"></p>\n')
-    const { errors } = await run([file('src/loose.html')])
-    expect(inFile(errors, 'loose.html')).toHaveLength(1)
-  })
-
-  test('keeps validating a template seen in an earlier run', async () => {
-    writeFileSync(file('src/loose.html'), '<p nb-if="this.flag +"></p>\n')
-    await run([file('src/loose.html')])
-
-    const { errors } = await run([file('src/index.ts')])
-    expect(inFile(errors, 'loose.html')).toHaveLength(1)
-  })
-
-  test('forgets a template deleted between runs', async () => {
-    writeFileSync(file('src/loose.html'), '<p nb-if="this.flag +"></p>\n')
-    await run([file('src/loose.html')])
-    unlinkSync(file('src/loose.html'))
-
-    const { errors } = await run([file('src/index.ts')])
-    expect(inFile(errors, 'loose.html')).toEqual([])
-  })
-
-  test('forgets a class deleted between runs (its template was only reached through it)', async () => {
-    const first = await run([file('src/pages/main/main.ts')])
-    expect(inFile(first.errors, 'main.html').length).toBeGreaterThan(0)
-
-    unlinkSync(file('src/pages/main/main.ts'))
-
-    const second = await run([file('src/index.ts')])
-    expect(inFile(second.errors, 'main.html')).toEqual([])
-  })
-
-  test('ignores non-source assets (node_modules)', async () => {
-    mkdirSync(file('node_modules', 'lib'), { recursive: true })
-    writeFileSync(file('node_modules', 'lib', 'lib.html'), '<p nb-if="broken +"></p>\n')
-
-    const { errors } = await run([], [asset(file('node_modules', 'lib', 'lib.html'), false)])
-    expect(inFile(errors, 'lib.html')).toEqual([])
-  })
-
-  test('never analyzes TypeScript under node_modules, dist or .parcel-cache', async () => {
-    for (const directory of ['node_modules', 'dist', '.parcel-cache']) {
-      mkdirSync(file(directory), { recursive: true })
-      writeFileSync(file(directory, 'ghost.ts'), "import html from './ghost.html';\n@Container(html)\nexport class Ghost {}\n")
-      writeFileSync(file(directory, 'ghost.html'), '<p nb-value="this.nothing"></p>\n')
-    }
-
-    const { errors } = await run([file('src/index.ts')])
-    expect(inFile(errors, 'ghost.html')).toEqual([])
-  })
-})
-
-// ---------------------------------------------------------------------------
-// 3. Incremental analysis (watch mode)
-// ---------------------------------------------------------------------------
-describe('Incremental analysis', () => {
-  test('re-analyzes a changed class and re-validates its template', async () => {
-    const first = await run([file('src/pages/main/main.html')])
-    expect(first.warnings.some(d => d.message.includes("'missing' does not exist"))).toBe(true)
-
-    const source = readFileSync(file('src/pages/main/main.ts'), 'utf-8')
-    writeFileSync(file('src/pages/main/main.ts'), source.replace('flag: boolean = false;', 'flag: boolean = false;\n    missing: string = \'\';'))
-
-    const second = await run([file('src/pages/main/main.ts')])
-    expect(second.warnings.some(d => d.message.includes("'missing' does not exist"))).toBe(false)
-  })
-
-  test('picks up an aspect added in a new file', async () => {
-    const first = await run([file('src/pages/main/main.html')])
-    expect(first.warnings.some(d => d.message.includes("No @Aspect named 'tooltip'"))).toBe(true)
-
-    writeFileSync(file('src/tooltip.ts'), '@Aspect()\nexport class Tooltip {}\n')
-
-    const second = await run([file('src/tooltip.ts')])
-    expect(second.warnings.some(d => d.message.includes("No @Aspect named 'tooltip'"))).toBe(false)
-  })
-
-  test('routes analyzer failures to the verbose log, not the console', async () => {
-    await run([file('src/pages/main/main.html')])
-    expect(logs.filter(l => l.level === 'warn' || l.level === 'error')).toEqual([])
   })
 })

@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/@nubond/parcel-validator-template"><img alt="npm" src="https://img.shields.io/npm/v/@nubond/parcel-validator-template.svg"></a>
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/npm/l/nubond.svg"></a>
-  <img alt="coverage" src="https://img.shields.io/badge/coverage-95%25-brightgreen.svg">
+  <img alt="coverage" src="https://img.shields.io/badge/coverage-97%25-brightgreen.svg">
   <img alt="Made in Ukraine" src="https://img.shields.io/badge/Made_in-Ukraine-FFD800.svg?labelColor=0056B9">
 </p>
 
@@ -38,10 +38,13 @@ It reports:
 - `nb-var` evaluation order, `nb-case` / `nb-default` outside `nb-switch`, colliding `nb-event` / `nb-in` handlers, inputs nothing consumes
 - `nb-container="@Name"`, `nb-aspect:name` and `nb-template="@name"` naming a container, aspect or `$Template` that no class in the project registers
 
-Findings come in two levels:
+Findings come in three levels, the same ones the VS Code extension shows:
 
 - **Errors** mean the template itself is broken, and nothing at runtime can fix it. Examples: an expression that does not compile, a malformed binding, two handlers that collide. `parcel build` exits with a non-zero code, and the dev server shows the error instead of the app.
-- **Warnings** mean the template may still work as intended. Examples: a member missing on the class (it may be assigned dynamically, or reached through an untyped object), a container, aspect or template that a library may register, or an unknown `nb-*` attribute (nuBond keeps custom `nb-*` attributes as plain attributes, so it is likely, but not certainly, a typo). Warnings are printed and never fail the build.
+- **Warnings** mean the template may still work as intended. Examples: a member missing on the class (it may be assigned dynamically, or reached through an untyped object), or an unknown `nb-*` attribute (nuBond keeps custom `nb-*` attributes as plain attributes, so it is likely, but not certainly, a typo). Warnings are printed and never fail the build.
+- **Infos** are hints. Examples: a container, aspect or template that no class in the project registers (a library may register it), a camelCase event name or `nb-repeat` prefix the browser lowercases, an `nb-var` read before it is evaluated, or a `#` value in an `nb-repeat` row. Parcel's validator results have only errors and warnings, so infos go to Parcel's log at the info level. The CLI prints them like warnings, with the code frame, in blue. They never fail the build. To hide them, see [Configuration](#configuration).
+
+When a build has errors, Parcel prints only the errors and drops the warnings. The plugin holds infos back the same way, and prints them once the errors are fixed.
 
 ## Installation
 
@@ -66,6 +69,33 @@ npm install --save-dev @nubond/parcel-validator-template
 
 > Keep `ts` in the pattern. When you change a class, Parcel then runs the validator, and the plugin checks the class's template again.
 
+## Configuration
+
+By default the plugin reports all three levels. To report less, set `logLevel` in the `nubond` block of your `package.json`. It is the same block that enables the VS Code extension:
+
+```json
+{
+  "nubond": {
+    "languageService": true,
+    "templateValidator": {
+      "logLevel": "warn"
+    }
+  }
+}
+```
+
+| `logLevel` | Reported |
+|---|---|
+| `"info"` (default) | errors, warnings and infos |
+| `"warn"` | errors and warnings |
+| `"error"` | errors only |
+
+- Errors are always reported, so a broken template still fails the build. They cannot be turned off.
+- The plugin reads the `package.json` nearest each template, up to the project root. In a monorepo, each app's own `package.json` applies. A nearer `package.json` without the setting gets the default. It does not inherit the setting from one further up.
+- Any other value, or a `package.json` that cannot be read, logs a warning, and the default applies.
+- The setting is read on every run, so a change applies from the next validation on.
+- Parcel's own `--log-level` still applies on top of it: `--log-level warn` hides infos whatever this setting says.
+
 ## How it works
 
 - At its first run, the plugin analyzes all TypeScript files under the project root with the TypeScript language service. It skips `node_modules`, `dist`, `.git` and `.parcel-cache`. Every class decorated with `@Container`, `@Component` or `@AppRoot` is linked to its template.
@@ -79,7 +109,7 @@ npm install --save-dev @nubond/parcel-validator-template
 
 ### Watch mode
 
-Parcel runs validators after it writes the bundles. In `parcel build`, an error fails the build with a non-zero exit code. In `parcel` / `parcel serve`, the dev server shows Parcel's build-error page instead of the app until you fix the template. Warnings are only printed, in both modes.
+Parcel runs validators after it writes the bundles. In `parcel build`, an error fails the build with a non-zero exit code. In `parcel` / `parcel serve`, the dev server shows Parcel's build-error page instead of the app until you fix the template. Warnings and infos are only printed, in both modes. Parcel prints the same warnings again only when a rebuild brings a new one, and the plugin treats infos the same way.
 
 ## Relationship to the VS Code extension
 

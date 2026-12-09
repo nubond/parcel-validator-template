@@ -7,13 +7,13 @@ import { useFixtureProject, root, file, run, inFile, findOne, logged, writeConta
 useFixtureProject()
 
 // ---------------------------------------------------------------------------
-// 4. "nubond": { "templateValidator": { "logLevel": … } } in package.json
+// 4. "nubond": { "templateValidatorLogLevel": … } in package.json
 // ---------------------------------------------------------------------------
 describe('Log level', () => {
   const writeManifest = (directory: string, manifest: unknown) =>
     writeFileSync(join(directory, 'package.json'), typeof manifest === 'string' ? manifest : JSON.stringify(manifest))
 
-  const withLogLevel = (logLevel: unknown) => ({ name: 'app', nubond: { languageService: true, templateValidator: { logLevel } } })
+  const withLogLevel = (logLevel: unknown) => ({ name: 'app', nubond: { templateValidatorLogLevel: logLevel } })
 
   // infos are held back while a run has errors, so main.html is reduced to a
   // warning ('missing') and an info (aspect 'tooltip'); errors get their own test
@@ -92,7 +92,7 @@ describe('Log level', () => {
     writeManifest(root, withLogLevel(value))
     expect(await mainFindings()).toEqual({ errors: 0, warnings: 1, infos: 1 })
 
-    const warning = findOne(logged('warn'), 'templateValidator.logLevel')
+    const warning = findOne(logged('warn'), 'nubond.templateValidatorLogLevel')
     expect(warning.origin).toBe('@nubond/parcel-validator-template')
     expect(warning.message).toContain(JSON.stringify(value))
   })
@@ -106,7 +106,7 @@ describe('Log level', () => {
   test('warns about an unreadable package.json and uses the default', async () => {
     writeManifest(root, '{ "name": "app", ')
     expect(await mainFindings()).toEqual({ errors: 0, warnings: 1, infos: 1 })
-    expect(findOne(logged('warn'), 'could not be read').message).toContain('templateValidator.logLevel')
+    expect(findOne(logged('warn'), 'could not be read').message).toContain('nubond.templateValidatorLogLevel')
   })
 
   test('reads a package.json saved with a BOM', async () => {
@@ -119,6 +119,6 @@ describe('Log level', () => {
     writeManifest(root, withLogLevel('loud'))
     const other = writeContainer('Other', '<p nb-value="this.gone"></p>\n')
     await run([file('src/pages/main/main.html'), other])
-    expect(logged('warn').filter(d => d.message.includes('templateValidator.logLevel'))).toHaveLength(1)
+    expect(logged('warn').filter(d => d.message.includes('nubond.templateValidatorLogLevel'))).toHaveLength(1)
   })
 })

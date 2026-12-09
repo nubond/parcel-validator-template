@@ -71,20 +71,17 @@ npm install --save-dev @nubond/parcel-validator-template
 
 ## Configuration
 
-By default the plugin reports all three levels. To report less, set `logLevel` in the `nubond` block of your `package.json`. It is the same block that enables the VS Code extension:
+By default the plugin reports all three levels. To report less, set `templateValidatorLogLevel` in the `nubond` block of your `package.json`:
 
 ```json
 {
   "nubond": {
-    "languageService": true,
-    "templateValidator": {
-      "logLevel": "warn"
-    }
+    "templateValidatorLogLevel": "warn"
   }
 }
 ```
 
-| `logLevel` | Reported |
+| `templateValidatorLogLevel` | Reported |
 |---|---|
 | `"info"` (default) | errors, warnings and infos |
 | `"warn"` | errors and warnings |

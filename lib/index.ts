@@ -18,7 +18,7 @@
  * the CLI reporter prints like a warning, code frame included, in blue —
  * and held back, like Parcel's warnings, while the run has errors.
  *
- * `"nubond": { "templateValidator": { "logLevel": … } }` in the package.json
+ * `"nubond": { "templateValidatorLogLevel": … }` in the package.json
  * nearest a template sets the least severe level reported for it: `info`
  * (default), `warn` or `error`. Errors are always reported — they block.
  */
@@ -88,7 +88,7 @@ const LOG_LEVELS: ReadonlyArray<string> = ['error', 'warn', 'info'];
 
 const DEFAULT_LOG_LEVEL: LogLevel = 'info';
 
-const LOG_LEVEL_SETTING = 'nubond.templateValidator.logLevel';
+const LOG_LEVEL_SETTING = 'nubond.templateValidatorLogLevel';
 
 /**
  * The package.json nearest a directory, searched up to the project root —
@@ -113,7 +113,7 @@ function findPackageJson(directory: string, projectRoot: string): string | undef
     }
 }
 
-/** Reads `nubond.templateValidator.logLevel`; a bad manifest or value is reported and ignored. */
+/** Reads `nubond.templateValidatorLogLevel`; a bad manifest or value is reported and ignored. */
 function readLogLevel(packageJsonPath: string, logger: PluginLogger): LogLevel {
     let manifest: unknown;
     try {
@@ -127,8 +127,8 @@ function readLogLevel(packageJsonPath: string, logger: PluginLogger): LogLevel {
     }
 
     // property reads on a non-object manifest / block yield undefined: the default
-    const logLevel = (manifest as { nubond?: { templateValidator?: { logLevel?: unknown } } } | null)
-        ?.nubond?.templateValidator?.logLevel;
+    const logLevel = (manifest as { nubond?: { templateValidatorLogLevel?: unknown } } | null)
+        ?.nubond?.templateValidatorLogLevel;
     if (logLevel === undefined) {
         return DEFAULT_LOG_LEVEL;
     }
